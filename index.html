@@ -49,7 +49,7 @@ button.cd.gx.sel{outline:3px solid var(--acc);outline-offset:2px;border-radius:7
 }
 @media (min-width:1320px){.cols{grid-template-columns:minmax(520px,1fr) minmax(520px,1.05fr) minmax(220px,.5fr)}.cm{grid-column:auto}}
 </style></head><body><main>
-<div class="top"><h1>Fish Trainer</h1><div><button class="b" id="mF" onclick="newGame(false)">Full</button><button class="b" id="mE" onclick="newGame(true)">Easy</button><button class="b" id="mG" onclick="toggleGfx()">Cards: Text</button></div></div>
+<div class="top"><h1>Fish Trainer</h1><div><button class="b" id="mF" onclick="newGame(false)">Full</button><button class="b" id="mE" onclick="newGame(true)">Easy</button><button class="b" id="mG" onclick="toggleGfx()">Cards: Text</button><button class="b" id="mH" onclick="toggleHints()">Hints: On</button></div></div>
 <div class="cols"><div class="cl"><div class="pan" id="score"></div>
 <div class="pan" id="counts"></div>
 <div class="pan" id="hand"></div></div><div class="cr">
@@ -79,13 +79,14 @@ function half(c){if(c>=52)return 8;const s=Math.floor(c/13),r=c%13;if(r==6)retur
 const HC=[...Array(9)].map((_,h)=>[...Array(54).keys()].filter(c=>half(c)==h));
 const rnd=a=>a[Math.floor(Math.random()*a.length)];
 let G;
+let HINTS=true;try{HINTS=localStorage.getItem('fishHints')!='0'}catch(e){}
 function newGame(easy){
   clearTimeout(G&&G.tm);
   const ACT=easy?[0,2,4,6,8]:[0,1,2,3,4,5,6,7,8],d=[...Array(54).keys()].filter(c=>ACT.includes(half(c))),per=d.length/6;
   for(let i=d.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[d[i],d[j]]=[d[j],d[i]]}
   G={easy:!!easy,nr:[...Array(54)].map(()=>({})),ver:0,kc:{},min:[...Array(6)].map(()=>Array(9).fill(0)),hands:[0,1,2,3,4,5].map(p=>new Set(d.slice(p*per,p*per+per))),claimed:[0,1,2,3,4,5,6,7,8].map(h=>ACT.includes(h)?null:-1),turn:0,
     no:[...Array(54)].map(()=>new Set()),known:Array(54).fill(null),log:[easy?'Easy mode: low suits plus 8s and Jokers, 30 cards. You go first.':'Game started. You go first.'],
-    st:{asks:0,hits:0,waste:0,calls:0,ok:0},over:false,selO:null,selC:null,callOpen:false,callH:null,assign:{},coach:'',nbOpen:true};
+    st:{asks:0,hits:0,waste:0,calls:0,ok:0},over:false,selO:null,selC:null,callOpen:false,callH:null,assign:{},coach:'',nbOpen:true,sig:{}};
   render();
 }
 function know(v){
@@ -190,10 +191,46 @@ function forcedCall(v){
   HC[h].forEach(c=>{const ps=poss(v,c).filter(p=>team(p)==team(v));as[c]=rnd(ps.length?ps:tm)});
   return{h,as};
 }
+function teamSets(v){
+  const r=[];
+  for(let h=0;h<9;h++){
+    if(G.claimed[h]!=null)continue;
+    let pr=1,ok=true;
+    for(const c of HC[h]){
+      const all=poss(v,c),ps=all.filter(p=>team(p)==team(v));
+      if(!ps.length||all.length>ps.length){ok=false;break}
+      pr/=ps.length;
+    }
+    if(ok)r.push({h,pr,mine:HC[h].filter(c=>G.hands[v].has(c)).length});
+  }
+  return r;
+}
+function sigSafe(v,t){
+  if(!G.hands[t].size)return false;
+  for(let k=0;k<9;k++){
+    if(G.claimed[k]!=null)continue;
+    const tMay=G.min[t][k]>0||HC[k].some(c=>poss(v,c).includes(t)),teamMay=HC[k].some(c=>poss(v,c).some(q=>team(q)==team(v)));
+    if(tMay&&teamMay)return false;
+  }
+  return true;
+}
+function signalPlan(v,human){
+  const sets=teamSets(v).filter(x=>x.pr<0.9999&&x.mine>0&&(human||!G.sig[team(v)*9+x.h])).sort((a,b)=>a.pr-b.pr);
+  for(const x of sets){
+    const cs=HC[x.h].filter(c=>!G.hands[v].has(c)&&(G.min[v][x.h]<1||!G.no[c].has(v)));
+    const ts=[0,1,2,3,4,5].filter(t=>team(t)!=team(v)&&sigSafe(v,t));
+    if(cs.length&&ts.length)return{h:x.h,c:rnd(cs),t:rnd(ts),pr:x.pr};
+  }
+  return null;
+}
+function sureAsk(v){const a=askPlan(v);return a&&a.n==1?a:null}
 function step(){
   if(G.over||G.turn==0){render();return}
-  const p=G.turn,cp=callPlan(p);
-  if(cp&&cp.pr>=0.5)doCall(p,cp.h,cp.as);
+  const p=G.turn,sa=sureAsk(p),cp=callPlan(p);
+  const sg=!sa&&!(cp&&cp.pr>=0.9999)&&Math.random()<0.6?signalPlan(p):null;
+  if(sa)doAsk(p,sa.t,sa.c);
+  else if(sg){G.sig[team(p)*9+sg.h]=1;doAsk(p,sg.t,sg.c)}
+  else if(cp&&cp.pr>=0.5)doCall(p,cp.h,cp.as);
   else{
     const ap=askPlan(p)||fallbackAsk(p);
     if(ap)doAsk(p,ap.t,ap.c);else{const f=forcedCall(p);doCall(p,f.h,f.as)}
@@ -208,19 +245,21 @@ function ask(){
   const ps=poss(0,c),ap=askPlan(0);
   const ok=doAsk(0,t,c);G.st.asks++;if(ok)G.st.hits++;
   let m;
-  if(!ps.includes(t)){m=`Wasted ask: you could already rule out ${N(t)} for ${cname(c)}.`;G.st.waste++}
+  const info=!ps.includes(t)&&teamSets(0).some(x=>x.h==half(c)&&x.mine>0&&x.pr<0.9999);
+  if(info)m=`Information ask: ${N(t)} cannot hold ${cname(c)}, so this is a sure miss and the turn goes to ${N(t)}. Your partners now know you lack ${cname(c)} and hold some ${HN[half(c)]}, which helps them pin the split. Use it sparingly.`;
+  else if(!ps.includes(t)){m=`Wasted ask: you could already rule out ${N(t)} for ${cname(c)}.`;G.st.waste++}
   else m=`${ok?'Hit':'Miss'}: ${N(t)} was one of ${ps.length} possible holder${ps.length>1?'s':''} for ${cname(c)}.`;
   if(ap&&ap.n<ps.length&&!(ok))m+=` Better odds were available: ${N(ap.t)} for ${cname(ap.c)} (1 in ${ap.n}).`;
   if(ps.length>=4&&!ok)m+=' Long shot. Narrow the candidates before asking.';
-  G.coach=m;G.selC=null;G.selO=null;
+  G.coach=HINTS?m:'';G.selC=null;G.selO=null;
   after();render();
   if(!G.over&&G.turn!=0)G.tm=setTimeout(step,700);
 }
 function pinWhy(c,p){
   const h=half(c);
   if(G.hands[0].has(c))return 'in your hand';
-  if(G.known[c]==p)return `you saw ${N(p)} receive it and nobody has taken it since`;
-  if(G.min[p][h]>0)return `${N(p)} must hold a ${HN[h]} card (their asks prove it) and every other candidate is yours or ruled out`;
+  if(G.known[c]==p)return `you saw ${N(p)} take it and nobody has taken it since`;
+  if(G.min[p][h]>0)return `${N(p)} must hold a ${HN[h]} card (their asks prove it) and every other candidate ruled out`;
   return 'every other player is ruled out';
 }
 function outWhy(c,keep){
@@ -245,9 +284,25 @@ function reads(){
   }
   return sh.join('; ')+(none.length?(sh.length?'; ':'')+none.join(', ')+(none.length>1?' have':' has')+' shown nothing yet':'');
 }
+function pinnedSets(t){
+  const out=[];
+  for(let k=0;k<9;k++){
+    if(G.claimed[k]!=null||!HC[k].some(x=>G.hands[t].has(x)))continue;
+    if(HC[k].every(x=>poss(t,x).length==1))out.push(k);
+  }
+  return out;
+}
+function missThreat(t,c){
+  const h=half(c),hadA=G.no[c].has(0),hadT=G.no[c].has(t),oldMin=G.min[0][h];
+  G.no[c].add(0);G.no[c].add(t);G.min[0][h]=Math.max(oldMin,1);G.ver++;
+  try{return pinnedSets(t)}
+  finally{if(!hadA)G.no[c].delete(0);if(!hadT)G.no[c].delete(t);G.min[0][h]=oldMin;G.ver++}
+}
+function sigLine(sg){const pc=x=>Math.round(x*100);return `Toolbox: all of ${HN[sg.h]} is on your team but the split is only about ${pc(sg.pr)}%. A sure-miss ask to ${N(sg.t)} for ${cname(sg.c)} tells your partners you lack it and hold ${HN[sg.h]}, so they can pin the split. ${N(sg.t)} cannot take cards from you as far as you know, but it gives up the turn, so use it sparingly.`}
 function hint(){
+  if(!HINTS)return;
   const cp=callPlan(0),nm=a=>a.map(N).join(', '),B='• ',pc=x=>Math.round(x*100);
-  if(cp&&cp.pr>=0.5){
+  if(cp&&cp.pr>=0.5&&!sureAsk(0)){
     G.callOpen=true;G.callH=cp.h;G.assign=cp.as;
     const cs=HC[cp.h],M=[`Hint: call ${HN[cp.h]} now.`],mine=cs.filter(c=>G.hands[0].has(c));
     if(mine.length)M.push(B+`You hold ${mine.map(cname).join(', ')}.`);
@@ -257,6 +312,7 @@ function hint(){
     });
     const amb=cs.filter(c=>poss(0,c).filter(p=>team(p)==0).length>1);
     M.push(B+(amb.length?`Coin flip on ${amb.map(cname).join(', ')} (about ${pc(cp.pr)}% overall). A wrong assignment gives the set to the opponents, so if a partner's next ask or a hand count could break the tie, wait one round.`:'Nothing here is uncertain, so calling now locks the point before anyone can strip your cards.'));
+    if(amb.length){const sg=signalPlan(0,true);if(sg)M.push(B+sigLine(sg))}
     if(rdy()>1)M.push(B+`${rdy()} sets are ready in total. Call them one after another, since you keep the turn.`);
     G.coach=M.join('\n');render();return;
   }
@@ -268,7 +324,8 @@ function hint(){
   const rest=HC[h].filter(x=>!G.hands[0].has(x)&&x!==c);
   const unres=rest.filter(x=>{const q=poss(0,x);return!(q.length==1&&team(q[0])==0)});
   M.push(B+(unres.length?`If it hits you hold ${mine+1} of 6 in ${HN[h]}. Still open: ${unres.map(x=>cname(x)+' ('+nm(poss(0,x))+')').join(', ')}.`:`If it hits you hold ${mine+1} of 6 in ${HN[h]} and every other card is pinned on your team, so you can call right away.`));
-  if(ps.length>1)M.push(B+(G.min[t][h]>0?`Risk: on a miss ${N(t)} gets the turn and already holds ${HN[h]} cards, so they can start asking you for your ${mine}.`:`Risk: on a miss ${N(t)} gets the turn, but has not shown ${HN[h]}, so they can only ask you for it if they hold one. Their next ask will tell you.`));
+  if(ps.length>1)M.push(B+(G.min[t][h]>0?`Risk: on a miss ${N(t)} gets the turn and already holds ${HN[h]} cards, so they can start asking you for your ${mine}.`:`Risk: on a miss ${N(t)} gets the turn, but has not shown ${HN[h]}, so they can only ask you for it if they hold one.`));
+  if(ps.length>1){const th=missThreat(t,c);if(th.length)M.push(B+`⚠ Warning: if this misses, ${N(t)} gets the turn and can collect every card of ${th.slice(0,2).map(k=>HN[k]).join(' and ')} with asks that cannot fail. Asking ${N(t)} is a bad idea; pick a different target.`)}
   const g2=A.filter(x=>x.n==1&&!(x.t==t&&x.c==c)).slice(0,2);
   if(a.n==1&&g2.length)M.push(B+'Also guaranteed: '+g2.map(x=>N(x.t)+' for '+cname(x.c)).join(', ')+'. Chain them while you hold the turn.');
   const rd=reads();
@@ -276,7 +333,9 @@ function hint(){
   if(!rd.includes('holds')&&ps.length>=3)M.push(B+'No opponent has revealed a suit yet, so every ask is a guess. Lead with your biggest suit so a hit builds toward a set.');
   const alt=A.find(x=>x.h!=h);
   if(alt)M.push(B+`Next best: ${N(alt.t)} for ${cname(alt.c)} (1 in ${alt.n}, ${alt.mine} of ${HN[alt.h]} in hand). ${alt.n<a.n?'Better odds, but it builds less toward a set.':alt.n>a.n?'Worse odds.':'Same odds, but you hold fewer cards there.'}`);
-  if(cp)M.push(B+`${HN[cp.h]} is entirely on your team, but the partner split is about ${pc(cp.pr)}%. Wait for a partner's ask or a hand count to break it.`);
+  const sg=signalPlan(0,true);
+  if(sg)M.push(B+sigLine(sg));
+  if(cp)M.push(B+(cp.pr>=0.5?`${HN[cp.h]} is ready to call once your guaranteed asks are done.`:`${HN[cp.h]} is entirely on your team, but the partner split is about ${pc(cp.pr)}%. Wait for a partner's ask or a hand count to break it.`));
   G.selO=t;G.selC=c;G.callOpen=false;G.coach=M.join('\n');render();
 }
 function hint1(){
@@ -310,7 +369,7 @@ function hint0(){
   render();
 }
 function openCall(){G.callOpen=!G.callOpen;G.callH=null;G.assign={};render()}
-function pickH(h){G.callH=h;G.assign={};HC[h].forEach(c=>{if(G.hands[0].has(c))G.assign[c]=0;else{const ps=poss(0,c).filter(p=>team(p)==0);if(ps.length==1)G.assign[c]=ps[0]}});render()}
+function pickH(h){G.callH=h;G.assign={};HC[h].forEach(c=>{if(G.hands[0].has(c))G.assign[c]=0;else if(HINTS){const ps=poss(0,c).filter(p=>team(p)==0);if(ps.length==1)G.assign[c]=ps[0]}});render()}
 function setA(c,v){G.assign[c]=v===''?undefined:+v}
 function submitCall(){
   const h=G.callH;if(!HC[h].every(c=>G.assign[c]!=null)){G.coach='Assign all six cards before calling.';render();return}
@@ -335,12 +394,29 @@ function svgCard(c){
     :`<text x="25" y="${rk=='A'?48:46}" font-size="${rk=='A'?36:28}" text-anchor="middle" fill="${col}">${sy}</text>`;
   return `<svg viewBox="0 0 50 70" role="img" aria-label="${cname(c)}"><rect x=".5" y=".5" width="49" height="69" rx="5" fill="#fffdf6" stroke="#00000066"/>${co}<g transform="rotate(180 25 35)">${co}</g>${mid}</svg>`;
 }
+function holders(h){
+  const by=[0,1,2,3,4,5].map(()=>[]);
+  HC[h].forEach(c=>{const ps=poss(0,c);if(ps.length==1)by[ps[0]].push(c)});
+  const out=[];
+  for(let p=0;p<6;p++){
+    const m=p==0?0:G.min[p][h],n=by[p].length;
+    if(!n&&m<1)continue;
+    let t=`<b>${N(p)}</b>`;
+    if(n)t+=' '+by[p].map(cname).join(' ');
+    if(m>n)t+=n?` (at least ${m} in all)`:` (at least ${m}, cards unknown)`;
+    out.push(t);
+  }
+  return `<div class="pos" style="margin-top:3px">Known: ${out.join(' · ')||'nothing pinned down yet'}</div>`;
+}
 const face=c=>GFX?svgCard(c):cname(c);
+function toggleHints(){HINTS=!HINTS;try{localStorage.setItem('fishHints',HINTS?'1':'0')}catch(e){}
+  if(!HINTS){G.coach='';if(G.callH!=null&&!HC[G.callH].some(c=>G.hands[0].has(c))){G.callH=null;G.assign={}}}
+  render()}
 function toggleGfx(){if(!CARDS_OK)return;GFX=!GFX;try{localStorage.setItem('fishGfx',GFX?'1':'0')}catch(e){}render()}
 const chip=(c,x='')=>`<span class="cd ${red(c)?'r':''} ${GFX?'gx':''} ${x}">${face(c)}</span>`;
 function render(){
   $('counts').innerHTML='<span class="hl">Cards left per player</span>'+[[0,2,4],[1,3,5]].map((g,i)=>`<div class="row"><b>${i?'Opponents':'Your team'} ${g.reduce((s,p)=>s+G.hands[p].size,0)}</b><span class="cn">${g.map(p=>`<span>${p==G.turn&&!G.over?'▸ ':''}${N(p)} <b>${G.hands[p].size}</b></span>`).join('')}</span></div>`).join('');
-  $('mF').className='b'+(G.easy?'':' on');$('mG').textContent='Cards: '+(GFX?'Graphic':'Text');$('mE').className='b'+(G.easy?' on':'');const sc=[0,0];G.claimed.forEach(w=>{if(w===0||w===1)sc[w]++});
+  $('mF').className='b'+(G.easy?'':' on');$('mG').textContent='Cards: '+(GFX?'Graphic':'Text');$('mH').textContent='Hints: '+(HINTS?'On':'Off');$('mH').className='b'+(HINTS?' on':'');$('nbd').style.display=HINTS?'':'none';$('mE').className='b'+(G.easy?' on':'');const sc=[0,0];G.claimed.forEach(w=>{if(w===0||w===1)sc[w]++});
   $('score').innerHTML=`<b>You, Bob, David: ${sc[0]}</b> &nbsp;vs&nbsp; <b>Alice, Charlie, Eugene: ${sc[1]}</b>${G.easy?'<div class="mut">Easy mode: 5 half suits, 5 cards each.</div>':''}`;
   let hh='';
   for(let h=0;h<9;h++){const m=HC[h].filter(c=>G.hands[0].has(c));if(m.length)hh+=`<div class="hg"><span class="hl">${HN[h]} (${m.length} of 6)</span>${m.map(c=>chip(c)).join('')}</div>`}
@@ -355,13 +431,13 @@ function render(){
       if(G.claimed[h]!=null||!HC[h].some(c=>G.hands[0].has(c)))continue;
       a+=`<div class="hg"><span class="hl">${HN[h]}</span>${HC[h].filter(c=>!G.hands[0].has(c)).map(c=>`<button class="cd ${red(c)?'r':''} ${GFX?'gx':''} ${G.selC==c?'sel':''}" onclick="selC(${c})">${face(c)}</button>`).join('')}</div>`;
     }
-    a+='</div>';a+=`<div style="margin-top:6px"><button class="b go" ${G.selO!=null&&G.selC!=null?'':'disabled'} onclick="ask()">Ask</button><button class="b" onclick="hint()">Hint</button><button class="b ${G.callOpen?'on':''}" onclick="openCall()">Call a set${rdy()?' ('+rdy()+' ready)':''}</button></div></div>`;
+    a+='</div>';a+=`<div style="margin-top:6px"><button class="b go" ${G.selO!=null&&G.selC!=null?'':'disabled'} onclick="ask()">Ask</button>${HINTS?'<button class="b" onclick="hint()">Hint</button>':''}<button class="b ${G.callOpen?'on':''}" onclick="openCall()">Call a set${HINTS&&rdy()?' ('+rdy()+' ready)':''}</button></div></div>`;
     if(G.callOpen){
-      a+=`<div class="pan"><div class="mut">Pick a set, then say who holds each card. A wrong call gives the set to opponents. A ✓ marks sets where every card is pinned on your team.</div>`;
-      a+=[0,1,2,3,4,5,6,7,8].filter(h=>G.claimed[h]==null).map(h=>`<button class="b ${G.callH==h?'on':''}" onclick="pickH(${h})">${sure(h)?'✓ ':''}${HN[h]}</button>`).join('');
+      a+=`<div class="pan"><div class="mut">Pick a set, then say who holds each card. A wrong call gives the set to opponents. ${HINTS?'A ✓ marks sets where every card is pinned on your team.':''}</div>`;
+      a+=[0,1,2,3,4,5,6,7,8].filter(h=>G.claimed[h]==null&&(HINTS||HC[h].some(c=>G.hands[0].has(c)))).map(h=>`<button class="b ${G.callH==h?'on':''}" onclick="pickH(${h})">${HINTS&&sure(h)?'✓ ':''}${HN[h]}</button>`).join('');
       if(G.callH!=null){
         a+=HC[G.callH].map(c=>{const ps=poss(0,c);
-          return`<div class="row"><span>${chip(c)} <span class="pos">possible: ${ps.map(p=>INI[p]).join(' ')||'none'}</span></span><select onchange="setA(${c},this.value)"><option value="">?</option>${[0,2,4].map(p=>`<option value="${p}" ${G.assign[c]===p?'selected':''}>${N(p)}</option>`).join('')}</select></div>`}).join('');
+          return`<div class="row"><span>${chip(c)} ${HINTS?`<span class="pos">possible: ${ps.map(p=>INI[p]).join(' ')||'none'}</span>`:''}</span><select onchange="setA(${c},this.value)"><option value="">?</option>${[0,2,4].map(p=>`<option value="${p}" ${G.assign[c]===p?'selected':''}>${N(p)}</option>`).join('')}</select></div>`}).join('');
         a+=`<button class="b go" style="margin-top:8px" onclick="submitCall()">Call it</button>`;
       }
       a+='</div>';
@@ -372,7 +448,7 @@ function render(){
   let nb='';
   for(let h=0;h<9;h++){
     if(G.claimed[h]==-1)continue;if(G.claimed[h]!=null){nb+=`<div class="row"><b>${HN[h]}</b><span class="pos">${G.claimed[h]==0?'yours':'theirs'}</span></div>`;continue}
-    nb+=`<div class="hg"><span class="hl">${HN[h]}</span><div class="nb">${HC[h].map(c=>{const ps=poss(0,c);return`<span class="pos">${cname(c)} ${ps.length==1?'<b>'+INI[ps[0]]+'</b>':ps.map(p=>INI[p]).join('')}</span>`}).join('')}</div></div>`;
+    nb+=`<div class="hg"><span class="hl">${HN[h]}</span><div class="nb">${HC[h].map(c=>{const ps=poss(0,c);return`<span class="pos">${cname(c)} ${ps.length==1?'<b>'+INI[ps[0]]+'</b>':ps.map(p=>INI[p]).join('')}</span>`}).join('')}</div>${holders(h)}</div>`;
   }
   $('nb').innerHTML=nb+'<div class="mut">Letters show who could still hold each card: Y You, A Alice, B Bob, C Charlie, D David, E Eugene.</div>';
   $('nbd').open=G.nbOpen;
