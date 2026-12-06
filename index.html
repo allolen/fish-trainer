@@ -387,13 +387,13 @@ function submitCall(){
 }
 let GFX=false,CARDS_OK=false;
 const CARD_DIR='cards/',CARD_EXT='.png';
-(function(){const keys=[];for(let s=0;s<4;s++)for(let r=1;r<=13;r++)keys.push('SHDC'[s]+'-'+r);keys.push('X-B','X-R');
+(function(){const keys=[];for(let s=0;s<4;s++)for(let r=1;r<=13;r++)keys.push('SHDC'[s]+'-'+r);keys.push('X-R','X-B');
 let ok=0,bad=0;const fin=()=>{if(ok+bad<keys.length)return;CARDS_OK=bad==0;if(CARDS_OK){try{GFX=localStorage.getItem('fishGfx')=='1'}catch(e){}render()}};
 keys.forEach(k=>{const im=new Image();im.onload=()=>{ok++;fin()};im.onerror=()=>{bad++;fin()};im.src=CARD_DIR+k+CARD_EXT})})();
 function svgCard(c){
   const j=c>=52,s=j?0:Math.floor(c/13),rk=j?'JKR':RK[c%13],sy=(j?(c==52?'★':'☆'):SU[s])+'\uFE0E';
   const col=j?'#6b3fa0':(s==1||s==2?'#b3261e':'#1b1f1e'),F='font-family="Georgia,serif"';
-  const k=j?(c==52?'X-B':'X-R'):'SHDC'[s]+'-'+(c%13==12?1:c%13+2);if(CARDS_OK)return `<img src="${CARD_DIR}${k}${CARD_EXT}" alt="${cname(c)}">`;
+  const k=j?(c==52?'X-R':'X-B'):'SHDC'[s]+'-'+(c%13==12?1:c%13+2);if(CARDS_OK)return `<img src="${CARD_DIR}${k}${CARD_EXT}" alt="${cname(c)}">`;
   const co=`<text x="4" y="13" font-size="${j?8:rk.length>1?11:13}" font-weight="700" fill="${col}" ${F}>${rk}</text>`+(j?'':`<text x="4" y="25" font-size="12" fill="${col}" ${F}>${sy}</text>`);
   const mid=j?`<text x="25" y="47" font-size="30" text-anchor="middle" fill="${col}">${sy}</text>`
     :(rk.length==1&&'JQK'.includes(rk))?`<rect x="12" y="18" width="26" height="34" rx="3" fill="none" stroke="${col}" stroke-opacity=".5"/><text x="25" y="40" font-size="21" font-weight="700" text-anchor="middle" fill="${col}" ${F}>${rk}</text><text x="25" y="50" font-size="11" text-anchor="middle" fill="${col}">${sy}</text>`
