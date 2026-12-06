@@ -60,12 +60,18 @@ button.cd.gx.sel{outline:3px solid var(--acc);outline-offset:2px;border-radius:7
 
 
 <details class="pan"><summary>Strategy tips</summary><ul>
-<li><b>Every ask is a signal.</b> Asking for a card tells everyone you hold at least one card in that half suit. Ask in suits where that is already obvious or harmless.</li>
-<li><b>A "no" is information.</b> Track who has said no to which card; the notebook does this for you. Aim for asks with the fewest possible holders.</li>
+<li><b>Lead with your biggest half suit.</b> Early on every ask is a guess, so start in the half suit where you hold the most cards. A hit builds toward a set, and you only reveal a suit you were going to play anyway.</li>
+<li><b>Every ask is a signal.</b> Asking for a card tells everyone you hold at least one card in that half suit, and that you don't hold the card you asked for. Ask in suits where that is already obvious or harmless.</li>
+<li><b>A "no" is information.</b> Track who has said no to which card; with Hints on, the notebook does this for you. Aim for asks with the fewest possible holders.</li>
+<li><b>Read the table.</b> When an opponent asks for a card, they hold at least one card in that half suit. Note which suits each opponent has shown, since those are the players who can strip your cards in return.</li>
+<li><b>Read your partners too.</b> A partner's ask shows which half suit they hold. If a half suit is entirely on your team, those asks often settle who has which card without you spending a turn.</li>
+<li><b>Guaranteed asks come first.</b> If only one opponent can hold a card, asking for it can't miss and you keep the turn. Chain every guaranteed ask before you do anything else, including calling a set. Then call once nothing guaranteed is left.</li>
+<li><b>Track where cards move.</b> A card handed over in a hit stays with its new holder until someone asks it away. Remember who received what, since it pins cards without any extra asks.</li>
 <li><b>Holding 4–5 of a half suit:</b> you are the collector. Don't call until every missing card is pinned on a specific teammate. Ask the opponent most likely to hold the missing card. If that ask fails, the opponent holds a card in your suit and can start asking you for yours, so find out before you commit.</li>
-<li><b>Never guess between partners.</b> A call with a wrong assignment, even inside your own team, gives the set away. Pin it down first.</li>
-<li><b>Count hands.</b> A player with no cards can't be asked and can't hold anything. Late in the game, elimination often makes a call certain.</li>
-<li><b>Take the turn back.</b> A miss passes the turn to the player you asked. Prefer high-odds asks so you rarely hand over control.</li>
+<li><b>Check what a miss costs.</b> A miss hands the turn to the player you asked. If that player already knows where every card of some half suit is, they can collect it with asks that can't fail and then call it. Pick a different target.</li>
+<li><b>Don't ask what you can rule out.</b> If someone has already said no to a card, or can't hold it by elimination, asking them wastes the ask and gives away information for nothing.</li>
+<li><b>Never guess between partners.</b> A call with a wrong assignment, even inside your own team, gives the set away. Pin it down first. The exception is when you are far behind and a coin flip is your best remaining chance.</li>
+<li><b>Count cards in players' hands.</b> A player with no cards can't be asked and can't hold anything. Late in the game, elimination often makes a call certain.</li>
 </ul></details>
 </main>
 <script>
@@ -298,7 +304,7 @@ function missThreat(t,c){
   try{return pinnedSets(t)}
   finally{if(!hadA)G.no[c].delete(0);if(!hadT)G.no[c].delete(t);G.min[0][h]=oldMin;G.ver++}
 }
-function sigLine(sg){const pc=x=>Math.round(x*100);return `Toolbox: all of ${HN[sg.h]} is on your team but the split is only about ${pc(sg.pr)}%. A sure-miss ask to ${N(sg.t)} for ${cname(sg.c)} tells your partners you lack it and hold ${HN[sg.h]}, so they can pin the split. ${N(sg.t)} cannot take cards from you as far as you know, but it gives up the turn, so use it sparingly.`}
+function sigLine(sg){const pc=x=>Math.round(x*100);return `Tip: all of ${HN[sg.h]} is on your team but the split is only about ${pc(sg.pr)}%. A sure-miss ask to ${N(sg.t)} for ${cname(sg.c)} tells your partners you lack it and hold ${HN[sg.h]}, so they can pin the split. ${N(sg.t)} cannot take cards from you as far as you know, but it gives up the turn, so use it sparingly.`}
 function hint(){
   if(!HINTS)return;
   const cp=callPlan(0),nm=a=>a.map(N).join(', '),B='• ',pc=x=>Math.round(x*100);
