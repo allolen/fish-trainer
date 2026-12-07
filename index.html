@@ -48,8 +48,11 @@ button.cd.gx.sel{outline:3px solid var(--acc);outline-offset:2px;border-radius:7
   .cm{grid-column:1/-1}
 }
 @media (min-width:1320px){.cols{grid-template-columns:minmax(520px,1fr) minmax(520px,1.05fr) minmax(220px,.5fr)}.cm{grid-column:auto}}
+.lq{font-size:18px;font-weight:600;margin-top:6px}
+.lq.new{animation:fl .4s}
+@keyframes fl{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 </style></head><body><main>
-<div class="top"><h1>Fish Trainer</h1><div><button class="b" id="mF" onclick="newGame(false)">Full</button><button class="b" id="mE" onclick="newGame(true)">Easy</button><button class="b" id="mG" onclick="toggleGfx()">Cards: Text</button><button class="b" id="mH" onclick="toggleHints()">Hints: On</button></div></div>
+<div class="top"><h1>Fish Trainer</h1><div><button class="b" id="mF" onclick="newGame(false)">Full</button><button class="b" id="mE" onclick="newGame(true)">Easy</button><button class="b" id="mG" onclick="toggleGfx()">Cards: Text</button><button class="b" id="mH" onclick="toggleHints()">Hints: On</button><button class="b" id="mS" onclick="cycleSpeed()" style="display:none">Speed: Normal</button></div></div>
 <div class="cols"><div class="cl"><div class="pan" id="score"></div>
 <div class="pan" id="counts"></div>
 <div class="pan" id="hand"></div></div><div class="cr">
@@ -230,6 +233,10 @@ function signalPlan(v,human){
   return null;
 }
 function sureAsk(v){const a=askPlan(v);return a&&a.n==1?a:null}
+let SPD=1;try{const v=localStorage.getItem('fishSpd');if(v!==null)SPD=Math.min(2,Math.max(0,+v||0))}catch(e){}
+const SPD_T=[[1000,2000],[2000,3500],[3000,5000]],SPD_N=['Fast','Normal','Slow'];
+function cycleSpeed(){SPD=(SPD+1)%3;try{localStorage.setItem('fishSpd',SPD)}catch(e){}render()}
+function gap(){return HINTS?700:SPD_T[SPD][G.log[0]&&G.log[0].includes(' called ')?1:0]}
 function step(){
   if(G.over||G.turn==0){render();return}
   const p=G.turn,sa=sureAsk(p),cp=callPlan(p);
@@ -242,7 +249,7 @@ function step(){
     if(ap)doAsk(p,ap.t,ap.c);else{const f=forcedCall(p);doCall(p,f.h,f.as)}
   }
   G.st.x=0;after();render();
-  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,700);
+  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,gap());
 }
 function selO(p){G.selO=p;render()}
 function selC(c){G.selC=c;render()}
@@ -259,7 +266,7 @@ function ask(){
   if(ps.length>=4&&!ok)m+=' Long shot. Narrow the candidates before asking.';
   G.coach=HINTS?m:'';G.selC=null;G.selO=null;
   after();render();
-  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,700);
+  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,gap());
 }
 function pinWhy(c,p){
   const h=half(c);
@@ -383,17 +390,17 @@ function submitCall(){
   G.coach=ok?`Correct call. ${HN[h]} is yours.`:`Wrong call. See the log for where each card actually was, and look for the clue you missed.`;
   G.callOpen=false;G.callH=null;G.assign={};
   after();render();
-  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,700);
+  if(!G.over&&G.turn!=0)G.tm=setTimeout(step,gap());
 }
 let GFX=false,CARDS_OK=false;
 const CARD_DIR='cards/',CARD_EXT='.png';
-(function(){const keys=[];for(let s=0;s<4;s++)for(let r=1;r<=13;r++)keys.push('SHDC'[s]+'-'+r);keys.push('X-R','X-B');
+(function(){const keys=[];for(let s=0;s<4;s++)for(let r=1;r<=13;r++)keys.push('SHDC'[s]+'-'+r);keys.push('X-B','X-R');
 let ok=0,bad=0;const fin=()=>{if(ok+bad<keys.length)return;CARDS_OK=bad==0;if(CARDS_OK){try{GFX=localStorage.getItem('fishGfx')=='1'}catch(e){}render()}};
 keys.forEach(k=>{const im=new Image();im.onload=()=>{ok++;fin()};im.onerror=()=>{bad++;fin()};im.src=CARD_DIR+k+CARD_EXT})})();
 function svgCard(c){
   const j=c>=52,s=j?0:Math.floor(c/13),rk=j?'JKR':RK[c%13],sy=(j?(c==52?'★':'☆'):SU[s])+'\uFE0E';
   const col=j?'#6b3fa0':(s==1||s==2?'#b3261e':'#1b1f1e'),F='font-family="Georgia,serif"';
-  const k=j?(c==52?'X-R':'X-B'):'SHDC'[s]+'-'+(c%13==12?1:c%13+2);if(CARDS_OK)return `<img src="${CARD_DIR}${k}${CARD_EXT}" alt="${cname(c)}">`;
+  const k=j?(c==52?'X-B':'X-R'):'SHDC'[s]+'-'+(c%13==12?1:c%13+2);if(CARDS_OK)return `<img src="${CARD_DIR}${k}${CARD_EXT}" alt="${cname(c)}">`;
   const co=`<text x="4" y="13" font-size="${j?8:rk.length>1?11:13}" font-weight="700" fill="${col}" ${F}>${rk}</text>`+(j?'':`<text x="4" y="25" font-size="12" fill="${col}" ${F}>${sy}</text>`);
   const mid=j?`<text x="25" y="47" font-size="30" text-anchor="middle" fill="${col}">${sy}</text>`
     :(rk.length==1&&'JQK'.includes(rk))?`<rect x="12" y="18" width="26" height="34" rx="3" fill="none" stroke="${col}" stroke-opacity=".5"/><text x="25" y="40" font-size="21" font-weight="700" text-anchor="middle" fill="${col}" ${F}>${rk}</text><text x="25" y="50" font-size="11" text-anchor="middle" fill="${col}">${sy}</text>`
@@ -428,6 +435,7 @@ function render(){
   for(let h=0;h<9;h++){const m=HC[h].filter(c=>G.hands[0].has(c));if(m.length)hh+=`<div class="hg"><span class="hl">${HN[h]} (${m.length} of 6)</span>${m.map(c=>chip(c)).join('')}</div>`}
   $('hand').innerHTML=hh?'<div class="ag">'+hh+'</div>':'<span class="mut">You have no cards. Your partners will keep the turn.</span>';
   $('status').innerHTML=G.over?`<b>Game over.</b> ${sc[0]>sc[1]?'Your team wins':sc[0]<sc[1]?'Opponents win':'Tie'}, ${sc[0]} to ${sc[1]}.`:G.turn==0?'<b>Your turn.</b> Ask an opponent or call a set.':`${N(G.turn)} is thinking…`;
+  {const nw=G.lqv!==G.ver;G.lqv=G.ver;$('log').style.display=HINTS?'':'none';$('mS').style.display=HINTS?'none':'';$('mS').textContent='Speed: '+SPD_N[SPD];if(!HINTS&&G.log.length)$('status').innerHTML+=`<div class="lq${nw?' new':''}">${G.log[0]}</div>`}
   let a='';
   if(!G.over&&G.turn==0){
     const opps=[1,3,5].filter(p=>G.hands[p].size);
@@ -439,7 +447,7 @@ function render(){
     }
     a+='</div>';a+=`<div style="margin-top:6px"><button class="b go" ${G.selO!=null&&G.selC!=null?'':'disabled'} onclick="ask()">Ask</button>${HINTS?'<button class="b" onclick="hint()">Hint</button>':''}<button class="b ${G.callOpen?'on':''}" onclick="openCall()">Call a set${HINTS&&rdy()?' ('+rdy()+' ready)':''}</button></div></div>`;
     if(G.callOpen){
-      a+=`<div class="pan"><div class="mut">Pick a set, then say who holds each card. A wrong call gives the set to opponents. ${HINTS?'A ✓ marks sets where every card is pinned on your team.':''}</div>`;
+      a+=`<div class="pan"><div class="mut">Pick a set, then declare who holds each card. A wrong call gives the set to opponents. ${HINTS?'A ✓ marks sets where every card belongs to your team.':''}</div>`;
       a+=[0,1,2,3,4,5,6,7,8].filter(h=>G.claimed[h]==null&&(HINTS||HC[h].some(c=>G.hands[0].has(c)))).map(h=>`<button class="b ${G.callH==h?'on':''}" onclick="pickH(${h})">${HINTS&&sure(h)?'✓ ':''}${HN[h]}</button>`).join('');
       if(G.callH!=null){
         a+=HC[G.callH].map(c=>{const ps=poss(0,c);
