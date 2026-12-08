@@ -95,7 +95,7 @@ function newGame(easy){
   for(let i=d.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[d[i],d[j]]=[d[j],d[i]]}
   G={easy:!!easy,nr:[...Array(54)].map(()=>({})),ver:0,kc:{},min:[...Array(6)].map(()=>Array(9).fill(0)),hands:[0,1,2,3,4,5].map(p=>new Set(d.slice(p*per,p*per+per))),claimed:[0,1,2,3,4,5,6,7,8].map(h=>ACT.includes(h)?null:-1),turn:0,
     no:[...Array(54)].map(()=>new Set()),known:Array(54).fill(null),log:[easy?'Easy mode: low suits plus 8s and Jokers, 30 cards. You go first.':'Game started. You go first.'],
-    st:{asks:0,hits:0,waste:0,calls:0,ok:0},over:false,selO:null,selC:null,callOpen:false,callH:null,assign:{},coach:'',nbOpen:true,sig:{}};
+    st:{asks:0,hits:0,waste:0,risky:0,calls:0,ok:0},over:false,selO:null,selC:null,callOpen:false,callH:null,assign:{},coach:'',nbOpen:true,sig:{}};
   render();
 }
 function know(v){
@@ -172,6 +172,31 @@ function callPlan(v){
   }
   return best;
 }
+// Graded risk (0..1) that handing the turn to opponent t on a miss costs a whole half suit.
+// Uses only public information plus v's own hand: poss() is built from the public log.
+function riskInfo(v,t){
+  const tv=team(v);let best={r:0,h:-1,kind:'',all:0};
+  for(let h=0;h<9;h++){
+    if(G.claimed[h]!=null)continue;
+    const mine=HC[h].filter(c=>G.hands[v].has(c)).length;
+    if(!mine){
+      let all=1,stay=1;
+      for(const c of HC[h]){
+        const ps=poss(v,c);
+        if(!ps.length){all=0;break}
+        all*=ps.filter(p=>team(p)!=tv).length/ps.length;
+        if(ps.includes(t))stay*=1-1/ps.length;
+      }
+      const r=all*(G.min[t][h]>0?1:1-stay);
+      if(r>best.r)best={r,h,kind:'sweep',all};
+    }else if(mine>=2&&G.min[v][h]>0&&G.min[t][h]>0){
+      const r=0.6*mine/6;
+      if(r>best.r)best={r,h,kind:'strip',all:0};
+    }
+  }
+  return best;
+}
+function sweepRisk(v,t){return riskInfo(v,t).r}
 function askPlan(v){
   let best=null;const my=G.hands[v];
   for(let h=0;h<9;h++){
@@ -181,8 +206,8 @@ function askPlan(v){
       if(my.has(c))continue;const ps=poss(v,c);
       for(const t of ps){
         if(team(t)==team(v))continue;
-        const sc=1/ps.length+0.08*mine.length+Math.random()*0.03;
-        if(!best||sc>best.sc)best={t,c,sc,h,n:ps.length,mine:mine.length};
+        const hit=1/ps.length,rk=hit<1?sweepRisk(v,t):0,sc=hit+0.08*mine.length-0.9*(1-hit)*rk+Math.random()*0.03;
+        if(!best||sc>best.sc)best={t,c,sc,h,n:ps.length,mine:mine.length,risk:rk};
       }
     }
   }
@@ -256,7 +281,8 @@ function selC(c){G.selC=c;render()}
 function ask(){
   const t=G.selO,c=G.selC;if(t==null||c==null)return;
   const ps=poss(0,c),ap=askPlan(0);
-  const ok=doAsk(0,t,c);G.st.asks++;if(ok)G.st.hits++;
+  const rk=(ps.length==1&&ps[0]==t)?0:sweepRisk(0,t);
+  const ok=doAsk(0,t,c);G.st.asks++;if(ok)G.st.hits++;if(rk>=0.45)G.st.risky++;
   let m;
   const info=!ps.includes(t)&&teamSets(0).some(x=>x.h==half(c)&&x.mine>0&&x.pr<0.9999);
   if(info)m=`Information ask: ${N(t)} cannot hold ${cname(c)}, so this is a sure miss and the turn goes to ${N(t)}. Your partners now know you lack ${cname(c)} and hold some ${HN[half(c)]}, which helps them pin the split. Use it sparingly.`;
@@ -284,7 +310,7 @@ function allAsks(v){
     if(G.claimed[h]!=null)continue;
     const mine=HC[h].filter(c=>my.has(c));if(!mine.length)continue;
     for(const c of HC[h]){if(my.has(c))continue;const ps=poss(v,c);
-      for(const t of ps){if(team(t)==team(v))continue;r.push({t,c,h,n:ps.length,mine:mine.length,sc:1/ps.length+0.08*mine.length})}}
+      for(const t of ps){if(team(t)==team(v))continue;const hit=1/ps.length,rk=hit<1?sweepRisk(v,t):0;r.push({t,c,h,n:ps.length,mine:mine.length,risk:rk,sc:hit+0.08*mine.length-0.9*(1-hit)*rk})}}
   }
   return r.sort((a,b)=>b.sc-a.sc);
 }
@@ -337,7 +363,16 @@ function hint(){
   const rest=HC[h].filter(x=>!G.hands[0].has(x)&&x!==c);
   const unres=rest.filter(x=>{const q=poss(0,x);return!(q.length==1&&team(q[0])==0)});
   M.push(B+(unres.length?`If it hits you hold ${mine+1} of 6 in ${HN[h]}. Still open: ${unres.map(x=>cname(x)+' ('+nm(poss(0,x))+')').join(', ')}.`:`If it hits you hold ${mine+1} of 6 in ${HN[h]} and every other card is pinned on your team, so you can call right away.`));
-  if(ps.length>1)M.push(B+(G.min[t][h]>0?`Risk: on a miss ${N(t)} gets the turn and already holds ${HN[h]} cards, so they can start asking you for your ${mine}.`:`Risk: on a miss ${N(t)} gets the turn, but has not shown ${HN[h]}, so they can only ask you for it if they hold one.`));
+  if(ps.length>1){
+    const ri=riskInfo(0,t),hit=1/ps.length;
+    if(ri.r<0.15)M.push(B+`Risk: low. On a miss ${N(t)} gets the turn, but nothing suggests they can sweep or strip a suit. `+(G.min[t][h]>0?`They do hold ${HN[h]} cards, so they may ask you for your ${mine}.`:`They have not shown ${HN[h]}, so they can only ask you for it if they hold one.`));
+    else{
+      const why=ri.kind=='sweep'?`about ${pc(ri.all)}% that every ${HN[ri.h]} card is with the opponents${G.min[t][ri.h]>0?`, and ${N(t)} has shown they hold that suit`:''}, so ${N(t)} could sweep it`:`${N(t)} is known to hold ${HN[ri.h]} cards and you have shown you hold ${HC[ri.h].filter(x=>G.hands[0].has(x)).length} of them, so they can start asking you for yours`;
+      M.push(B+`Risk: ${ri.r>=0.45?'high':'moderate'} (about ${pc(ri.r)}%). ${why[0].toUpperCase()+why.slice(1)}. Weighing the ${pc(hit)}% chance to hit against that, this is still the best available ask.`);
+    }
+    const hb=A.reduce((m,x)=>x.n<m.n?x:m,A[0]);
+    if(hb.n<a.n&&hb.risk>=0.3)M.push(B+`Passed over: ${N(hb.t)} for ${cname(hb.c)} (1 in ${hb.n}), because a miss would give ${N(hb.t)} about a ${pc(hb.risk)}% risk of costing you ${HN[riskInfo(0,hb.t).h]}.`);
+  }
   if(ps.length>1){const th=missThreat(t,c);if(th.length)M.push(B+`⚠ Warning: if this misses, ${N(t)} gets the turn and can collect every card of ${th.slice(0,2).map(k=>HN[k]).join(' and ')} with asks that cannot fail. Asking ${N(t)} is a bad idea; pick a different target.`)}
   const g2=A.filter(x=>x.n==1&&!(x.t==t&&x.c==c)).slice(0,2);
   if(a.n==1&&g2.length)M.push(B+'Also guaranteed: '+g2.map(x=>N(x.t)+' for '+cname(x.c)).join(', ')+'. Chain them while you hold the turn.');
@@ -345,7 +380,7 @@ function hint(){
   if(rd)M.push(B+'Table read: '+rd+'.');
   if(!rd.includes('holds')&&ps.length>=3)M.push(B+'No opponent has revealed a suit yet, so every ask is a guess. Lead with your biggest suit so a hit builds toward a set.');
   const alt=A.find(x=>x.h!=h);
-  if(alt)M.push(B+`Next best: ${N(alt.t)} for ${cname(alt.c)} (1 in ${alt.n}, ${alt.mine} of ${HN[alt.h]} in hand). ${alt.n<a.n?'Better odds, but it builds less toward a set.':alt.n>a.n?'Worse odds.':'Same odds, but you hold fewer cards there.'}`);
+  if(alt)M.push(B+`Next best: ${N(alt.t)} for ${cname(alt.c)} (1 in ${alt.n}, ${alt.mine} of ${HN[alt.h]} in hand). ${alt.n<a.n?'Better odds, but it builds less toward a set.':alt.n>a.n?'Worse odds.':'Same odds, but you hold fewer cards there.'}${alt.risk>=0.15?` A miss carries about ${pc(alt.risk)}% risk.`:''}`);
   const sg=signalPlan(0,true);
   if(sg)M.push(B+sigLine(sg));
   if(cp)M.push(B+(cp.pr>=0.5?`${HN[cp.h]} is ready to call once your guaranteed asks are done.`:`${HN[cp.h]} is entirely on your team, but the partner split is about ${pc(cp.pr)}%. Wait for a partner's ask or a hand count to break it.`));
@@ -468,7 +503,7 @@ function render(){
   $('nbd').open=G.nbOpen;
   $('log').innerHTML=G.log.slice(0,10).map(s=>`<div>${s}</div>`).join('');
   const s=G.st;
-  $('stats').innerHTML=`Your asks: ${s.asks} (${s.hits} hits, ${s.waste} wasted). Calls: ${s.calls} (${s.ok} correct).`;
+  $('stats').innerHTML=`Your asks: ${s.asks} (${s.hits} hits, ${s.waste} wasted, ${s.risky} high risk). Calls: ${s.calls} (${s.ok} correct).`;
 }
 newGame();
 </script></body></html>
